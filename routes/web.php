@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BankController;
 use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DayBookController;
@@ -180,6 +182,8 @@ Route::middleware('auth')->group(function () {
     Route::post('lands/{land}/plots/{plot}/documents', [LandController::class, 'uploadPlotDocument'])->name('lands.plots.documents.store');
     Route::delete('lands/{land}/plots/{plot}/documents/{document}', [LandController::class, 'destroyPlotDocument'])->name('lands.plots.documents.destroy');
     Route::resource('factories', FactoryController::class);
+    Route::resource('banks', BankController::class)->except(['show']);
+    Route::resource('accounts', AccountController::class)->except(['show']);
     Route::get('daybook', [DayBookController::class, 'index'])->name('daybook.index');
     Route::get('daybook/entries', [DayBookController::class, 'entries'])->name('daybook.entries');
     Route::get('daybook/ledger', [DayBookController::class, 'ledger'])->name('daybook.ledger');
