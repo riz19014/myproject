@@ -183,9 +183,25 @@
         <script type="application/json" id="daybook-form-party-sub-json">@json($partySubCategories->map(function ($sc) {
             return ['id' => $sc->id, 'label' => ($sc->category?->name ?? '—').' — '.$sc->name];
         })->values())</script>
-        <script type="application/json" id="daybook-form-banks-json">@json(collect(config('pakistan_banks'))->values()->map(function ($name) {
-            return ['id' => $name, 'label' => $name];
-        })->values())</script>
+        <?php
+            $daybookBanksJson = \App\Models\Bank::query()->orderBy('name')->get()->map(static function ($bank) {
+                return ['id' => $bank->name, 'label' => $bank->name, 'bank_id' => $bank->id];
+            })->values();
+
+            $daybookAccountsJson = \App\Models\Account::query()->with('bank')->orderBy('name')->get()->map(static function ($account) {
+                $number = trim((string) ($account->account_number ?? ''));
+                $label = $account->name.($number !== '' ? ' ('.$number.')' : '');
+
+                return [
+                    'id' => $account->id,
+                    'label' => $label,
+                    'bank_id' => $account->bank_id,
+                    'bank_name' => $account->bank?->name ?? '',
+                ];
+            })->values();
+        ?>
+        <script type="application/json" id="daybook-form-banks-json">{!! $daybookBanksJson->toJson() !!}</script>
+        <script type="application/json" id="daybook-form-accounts-json">{!! $daybookAccountsJson->toJson() !!}</script>
     </div>
 
     <div class="daybook-panel mb-0">
@@ -339,8 +355,8 @@
             </div>
         </div>
         @php($daybookPaymentMethodOld = old('payment_method', $daybookPaymentMethodDefault ?? 'cash'))
-        @php($daybookPaymentReferenceLabel = $daybookPaymentMethodOld === 'payorder' ? 'Pay order reference #' : ($daybookPaymentMethodOld === 'cash_deposit' ? 'Deposit reference #' : 'Cheque #'))
-        @php($daybookPaymentReferencePlaceholder = $daybookPaymentMethodOld === 'payorder' ? 'Reference number' : ($daybookPaymentMethodOld === 'cash_deposit' ? 'Deposit slip / reference number' : 'Cheque number'))
+        @php($daybookPaymentReferenceLabel = $daybookPaymentMethodOld === 'online' ? 'Transaction ref #' : ($daybookPaymentMethodOld === 'payorder' ? 'Pay order reference #' : ($daybookPaymentMethodOld === 'cash_deposit' ? 'Deposit reference #' : 'Cheque #')))
+        @php($daybookPaymentReferencePlaceholder = $daybookPaymentMethodOld === 'online' ? 'TID / transaction reference' : ($daybookPaymentMethodOld === 'payorder' ? 'Reference number' : ($daybookPaymentMethodOld === 'cash_deposit' ? 'Deposit slip / reference number' : 'Cheque number')))
         {{-- Paid by temporarily hidden from daybook UI
         @php($daybookPaidByPartyIdOld = old('paid_by_party_id', $daybookPaidByPartyIdDefault ?? ''))
         --}}
@@ -385,6 +401,7 @@
                 @enderror
             </div>
             --}}
+            @php($daybookAccountIdOld = old('account_id', $daybookAccountIdDefault ?? ''))
             <div class="col-md-6 col-xl-3 {{ in_array($daybookPaymentMethodOld, ['online', 'cheque', 'payorder', 'cash_deposit'], true) ? '' : 'd-none' }}" id="entry_payment_bank_row">
                 <label class="form-label daybook-label" for="entry_payment_bank_search">Bank</label>
                 <div class="daybook-form-combo @error('payment_bank') is-invalid @enderror">
@@ -406,7 +423,34 @@
                     <div class="invalid-feedback d-block">{{ $message }}</div>
                 @enderror
             </div>
-            <div class="col-md-12 col-xl-3 {{ in_array($daybookPaymentMethodOld, ['cheque', 'payorder', 'cash_deposit'], true) ? '' : 'd-none' }}" id="entry_payment_reference_row">
+            <div class="col-md-6 col-xl-3 {{ in_array($daybookPaymentMethodOld, ['online', 'cheque', 'payorder', 'cash_deposit'], true) ? '' : 'd-none' }}" id="entry_payment_account_row">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <label class="form-label daybook-label mb-0" for="entry_payment_account_search">Account <span class="text-muted fw-normal">(optional)</span></label>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-theme daybook-field-add-btn px-2 py-0" id="entry_payment_account_create" aria-label="Create account" title="Create account"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold d-none" id="entry_payment_account_reset" aria-label="Clear account">Reset</button>
+                    </div>
+                </div>
+                <div class="daybook-form-combo @error('account_id') is-invalid @enderror">
+                    <input type="hidden" name="account_id" id="entry_payment_account_id" value="{{ $daybookAccountIdOld }}">
+                    <input
+                        type="text"
+                        class="form-control form-control-theme @error('account_id') is-invalid @enderror"
+                        id="entry_payment_account_search"
+                        placeholder="Search account…"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-expanded="false"
+                        aria-controls="entry_payment_account_listbox"
+                        aria-autocomplete="list"
+                    >
+                    <ul class="daybook-form-combo-list d-none" id="entry_payment_account_listbox" role="listbox" hidden></ul>
+                </div>
+                @error('account_id')
+                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                @enderror
+            </div>
+            <div class="col-md-12 col-xl-3 {{ in_array($daybookPaymentMethodOld, ['online', 'cheque', 'payorder', 'cash_deposit'], true) ? '' : 'd-none' }}" id="entry_payment_reference_row">
                 <label class="form-label daybook-label" for="entry_payment_reference" id="entry_payment_reference_label">{{ $daybookPaymentReferenceLabel }}</label>
                 <input type="text" id="entry_payment_reference" name="payment_reference" class="form-control form-control-theme @error('payment_reference') is-invalid @enderror" placeholder="{{ $daybookPaymentReferencePlaceholder }}" value="{{ old('payment_reference', $daybookPaymentReferenceDefault ?? '') }}" maxlength="100" autocomplete="off">
                 @error('payment_reference')

@@ -183,6 +183,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('lands/{land}/plots/{plot}/documents/{document}', [LandController::class, 'destroyPlotDocument'])->name('lands.plots.documents.destroy');
     Route::resource('factories', FactoryController::class);
     Route::resource('banks', BankController::class)->except(['show']);
+    Route::post('accounts/quick-store', [AccountController::class, 'quickStore'])->name('accounts.quick-store');
     Route::resource('accounts', AccountController::class)->except(['show']);
     Route::get('daybook', [DayBookController::class, 'index'])->name('daybook.index');
     Route::get('daybook/entries', [DayBookController::class, 'entries'])->name('daybook.entries');

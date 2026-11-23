@@ -87,6 +87,9 @@
                             required
                             maxlength="160"
                             autocomplete="off"
+                            inputmode="text"
+                            pattern="[A-Za-z\s]+"
+                            title="Letters and spaces only"
                         >
                         @error('name')
                             <div class="invalid-feedback">{{ $message }}</div>
@@ -261,10 +264,17 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    var nameInput = document.getElementById('account_modal_name');
+    if (nameInput) {
+        nameInput.addEventListener('input', function () {
+            var cleaned = (nameInput.value || '').replace(/[^\p{L}\s]/gu, '');
+            if (cleaned !== nameInput.value) nameInput.value = cleaned;
+        });
+    }
+
     if (modalEl) {
         modalEl.addEventListener('shown.bs.modal', function () {
             syncBankSearchFromHidden();
-            var nameInput = document.getElementById('account_modal_name');
             if (nameInput && !nameInput.value) nameInput.focus();
         });
         modalEl.addEventListener('hidden.bs.modal', function () {

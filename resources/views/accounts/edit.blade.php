@@ -16,7 +16,7 @@
 
             <div class="mb-3">
                 <label for="name" class="form-label">Account name</label>
-                <input type="text" class="form-control form-control-theme @error('name') is-invalid @enderror" id="name" name="name" value="{{ old('name', $account->name) }}" required maxlength="160">
+                <input type="text" class="form-control form-control-theme @error('name') is-invalid @enderror" id="name" name="name" value="{{ old('name', $account->name) }}" required maxlength="160" inputmode="text" pattern="[A-Za-z\s]+" title="Letters and spaces only">
                 @error('name')
                     <div class="invalid-feedback">{{ $message }}</div>
                 @enderror
@@ -48,3 +48,16 @@
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var nameInput = document.getElementById('name');
+    if (!nameInput) return;
+    nameInput.addEventListener('input', function () {
+        var cleaned = (nameInput.value || '').replace(/[^\p{L}\s]/gu, '');
+        if (cleaned !== nameInput.value) nameInput.value = cleaned;
+    });
+});
+</script>
+@endpush

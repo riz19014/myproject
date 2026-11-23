@@ -36,6 +36,26 @@ class AccountController extends Controller
             ->with('success', 'Account created successfully.');
     }
 
+    public function quickStore(Request $request)
+    {
+        $validated = $this->validatedAccount($request);
+
+        $account = Account::create($validated);
+        $account->load('bank');
+
+        $number = trim((string) ($account->account_number ?? ''));
+        $label = $account->name.($number !== '' ? ' ('.$number.')' : '');
+
+        return response()->json([
+            'id' => $account->id,
+            'label' => $label,
+            'bank_id' => $account->bank_id,
+            'bank_name' => $account->bank?->name ?? '',
+            'name' => $account->name,
+            'account_number' => $account->account_number,
+        ]);
+    }
+
     public function edit(Account $account)
     {
         $banks = Bank::query()->orderBy('name')->get();
@@ -68,7 +88,7 @@ class AccountController extends Controller
     {
         $validated = $request->validate([
             'bank_id' => ['required', 'integer', 'exists:banks,id'],
-            'name' => ['required', 'string', 'max:160'],
+            'name' => ['required', 'string', 'max:160', 'regex:/^[\p{L}\s]+$/u'],
             'account_number' => [
                 'nullable',
                 'string',
@@ -80,6 +100,7 @@ class AccountController extends Controller
         ], [
             'bank_id.required' => 'Please choose a bank.',
             'bank_id.exists' => 'The selected bank is invalid.',
+            'name.regex' => 'Account name may only contain letters and spaces.',
         ]);
 
         $accountNumber = isset($validated['account_number']) ? trim((string) $validated['account_number']) : '';

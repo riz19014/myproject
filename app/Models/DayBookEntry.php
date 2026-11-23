@@ -22,6 +22,7 @@ class DayBookEntry extends Model
         'description',
         'payment_method',
         'payment_bank',
+        'account_id',
         'payment_reference',
         'paid_by_party_id',
         'link_type',
@@ -69,6 +70,11 @@ class DayBookEntry extends Model
     public function paidByParty(): BelongsTo
     {
         return $this->belongsTo(Party::class, 'paid_by_party_id');
+    }
+
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(Account::class);
     }
 
     public function subCategory(): BelongsTo
@@ -245,22 +251,49 @@ class DayBookEntry extends Model
             return '—';
         }
 
+        $accountBit = $this->accountSettlementBit();
+
         return match ($method) {
             self::PAYMENT_CASH => 'Cash',
             self::PAYMENT_ONLINE => 'Online'
-                .($this->payment_bank ? ' · Bank: '.$this->payment_bank : ''),
+                .($this->payment_bank ? ' · Bank: '.$this->payment_bank : '')
+                .$accountBit
+                .($this->payment_reference ? ' · TID '.$this->payment_reference : ''),
             self::PAYMENT_CHEQUE => 'Cheque'
                 .($this->payment_bank ? ' · Bank: '.$this->payment_bank : '')
+                .$accountBit
                 .($this->payment_reference ? ' · No. '.$this->payment_reference : ''),
             self::PAYMENT_PAYORDER => 'Pay order'
                 .($this->payment_bank ? ' · Bank: '.$this->payment_bank : '')
+                .$accountBit
                 .($this->payment_reference ? ' · No. '.$this->payment_reference : ''),
             self::PAYMENT_CASH_DEPOSIT => 'Cash Deposit to Bank'
                 .($this->payment_bank ? ' · Bank: '.$this->payment_bank : '')
+                .$accountBit
                 .($this->payment_reference ? ' · Ref. '.$this->payment_reference : ''),
             self::PAYMENT_ADJUSTMENT => 'Adjustment',
             default => (string) $method,
         };
+    }
+
+    private function accountSettlementBit(): string
+    {
+        $account = $this->account;
+        if (! $account) {
+            return '';
+        }
+
+        $label = trim((string) $account->name);
+        if ($label === '') {
+            return '';
+        }
+
+        $number = trim((string) ($account->account_number ?? ''));
+        if ($number !== '') {
+            $label .= ' ('.$number.')';
+        }
+
+        return ' · Account: '.$label;
     }
 
     /**
@@ -389,8 +422,9 @@ class DayBookEntry extends Model
         }
 
         $reference = trim((string) $this->payment_reference);
-        if ($reference !== '' && in_array($method, [self::PAYMENT_CHEQUE, self::PAYMENT_PAYORDER, self::PAYMENT_CASH_DEPOSIT], true)) {
+        if ($reference !== '' && in_array($method, [self::PAYMENT_ONLINE, self::PAYMENT_CHEQUE, self::PAYMENT_PAYORDER, self::PAYMENT_CASH_DEPOSIT], true)) {
             $prefix = match ($method) {
+                self::PAYMENT_ONLINE => 'TID',
                 self::PAYMENT_PAYORDER => 'PO#',
                 self::PAYMENT_CASH_DEPOSIT => 'Dep#',
                 default => 'Chq#',

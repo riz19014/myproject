@@ -111,6 +111,50 @@
     </div>
 </div>
 
+<div class="modal fade" id="daybookCreateAccountModal" tabindex="-1" aria-labelledby="daybookCreateAccountModalLabel" aria-hidden="true" data-bs-focus="false">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background: var(--card-bg); border: 1px solid var(--border-dark); color: var(--text-dark); overflow: visible;">
+            <div class="modal-header border-secondary">
+                <h2 class="modal-title fs-5" id="daybookCreateAccountModalLabel">Add account</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" style="overflow: visible;">
+                <div class="mb-3">
+                    <label for="daybook_modal_account_name" class="form-label">Account name <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control form-control-theme" id="daybook_modal_account_name" placeholder="e.g. Bao Munir Masih" maxlength="160" autocomplete="off" inputmode="text" pattern="[\p{L}\s]+" title="Letters and spaces only">
+                </div>
+                <div class="mb-3">
+                    <label for="daybook_modal_account_bank_search" class="form-label">Bank <span class="text-danger">*</span></label>
+                    <div class="daybook-form-combo">
+                        <input type="hidden" id="daybook_modal_account_bank_id" value="">
+                        <input
+                            type="text"
+                            class="form-control form-control-theme"
+                            id="daybook_modal_account_bank_search"
+                            placeholder="Search bank…"
+                            autocomplete="off"
+                            role="combobox"
+                            aria-expanded="false"
+                            aria-controls="daybook_modal_account_bank_listbox"
+                            aria-autocomplete="list"
+                        >
+                        <ul class="daybook-form-combo-list d-none" id="daybook_modal_account_bank_listbox" role="listbox" hidden></ul>
+                    </div>
+                </div>
+                <div class="mb-0">
+                    <label for="daybook_modal_account_number" class="form-label">Account number <span class="text-muted fw-normal">(optional)</span></label>
+                    <input type="text" class="form-control form-control-theme" id="daybook_modal_account_number" placeholder="Account number" maxlength="64" autocomplete="off">
+                </div>
+                <p class="text-danger small mt-3 mb-0 d-none" id="daybook_modal_account_error" role="alert"></p>
+            </div>
+            <div class="modal-footer border-secondary flex-nowrap gap-2">
+                <button type="button" class="btn btn-outline-theme flex-grow-1 flex-sm-grow-0" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-pink flex-grow-1 flex-sm-grow-0" id="daybook_modal_account_submit">Create</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="modal fade" id="daybookCreatePartySubCategoryModal" tabindex="-1" aria-labelledby="daybookCreatePartySubCategoryModalLabel" aria-hidden="true" data-bs-focus="false">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">

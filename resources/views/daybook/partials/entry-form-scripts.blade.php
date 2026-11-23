@@ -2058,6 +2058,7 @@
 (function () {
     var methodEl = document.getElementById('entry_payment_method');
     var bankRow = document.getElementById('entry_payment_bank_row');
+    var accountRow = document.getElementById('entry_payment_account_row');
     var refRow = document.getElementById('entry_payment_reference_row');
     var refLabel = document.getElementById('entry_payment_reference_label');
     var refInput = document.getElementById('entry_payment_reference');
@@ -2066,11 +2067,14 @@
     function sync() {
         var m = methodEl.value;
         var showBank = m === 'online' || m === 'cheque' || m === 'payorder' || m === 'cash_deposit';
-        var showRef = m === 'cheque' || m === 'payorder' || m === 'cash_deposit';
+        var showRef = m === 'online' || m === 'cheque' || m === 'payorder' || m === 'cash_deposit';
         bankRow.classList.toggle('d-none', !showBank);
+        if (accountRow) accountRow.classList.toggle('d-none', !showBank);
         refRow.classList.toggle('d-none', !showRef);
         if (refLabel) {
-            if (m === 'payorder') {
+            if (m === 'online') {
+                refLabel.textContent = 'Transaction ref #';
+            } else if (m === 'payorder') {
                 refLabel.textContent = 'Pay order reference #';
             } else if (m === 'cash_deposit') {
                 refLabel.textContent = 'Deposit reference #';
@@ -2079,7 +2083,9 @@
             }
         }
         if (refInput) {
-            if (m === 'payorder') {
+            if (m === 'online') {
+                refInput.placeholder = 'TID / transaction reference';
+            } else if (m === 'payorder') {
                 refInput.placeholder = 'Reference number';
             } else if (m === 'cash_deposit') {
                 refInput.placeholder = 'Deposit slip / reference number';
@@ -2141,6 +2147,12 @@
         });
     }
 
+    function notifyBankChanged() {
+        document.dispatchEvent(new CustomEvent('daybook:payment-bank-changed', {
+            detail: { bankName: hidden.value || '' }
+        }));
+    }
+
     function renderBankList(rows) {
         list.innerHTML = '';
         if (!rows.length) {
@@ -2166,6 +2178,7 @@
                 hidden.value = row.id;
                 search.value = row.label;
                 hideBankList();
+                notifyBankChanged();
             });
             li.appendChild(btn);
             list.appendChild(li);
@@ -2196,6 +2209,7 @@
     search.addEventListener('input', function () {
         hidden.value = '';
         openFilteredBankList();
+        notifyBankChanged();
     });
     search.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
@@ -2211,13 +2225,482 @@
 
     if (methodEl) {
         methodEl.addEventListener('change', function () {
-            if (methodEl.value === 'cash') {
+            if (methodEl.value === 'cash' || methodEl.value === 'adjustment') {
                 hidden.value = '';
                 search.value = '';
                 hideBankList();
+                notifyBankChanged();
             }
         });
     }
+})();
+
+(function () {
+    var hidden = document.getElementById('entry_payment_account_id');
+    var search = document.getElementById('entry_payment_account_search');
+    var list = document.getElementById('entry_payment_account_listbox');
+    var wrap = search ? search.closest('.daybook-form-combo') : null;
+    var resetBtn = document.getElementById('entry_payment_account_reset');
+    var jsonEl = document.getElementById('daybook-form-accounts-json');
+    var bankHidden = document.getElementById('entry_payment_bank');
+    var bankSearch = document.getElementById('entry_payment_bank_search');
+    var banksJsonEl = document.getElementById('daybook-form-banks-json');
+    var methodEl = document.getElementById('entry_payment_method');
+    if (!hidden || !search || !list || !jsonEl) return;
+
+    var accountRows = [];
+    var bankRows = [];
+    try {
+        accountRows = JSON.parse(jsonEl.textContent) || [];
+    } catch (e) {
+        accountRows = [];
+    }
+    if (banksJsonEl) {
+        try {
+            bankRows = JSON.parse(banksJsonEl.textContent) || [];
+        } catch (e2) {
+            bankRows = [];
+        }
+    }
+
+    function selectedBankName() {
+        return bankHidden ? String(bankHidden.value || '').trim() : '';
+    }
+
+    function selectedBankId() {
+        var name = selectedBankName();
+        if (!name) return null;
+        var match = bankRows.find(function (r) {
+            return String(r.id) === name || String(r.label) === name;
+        });
+        return match ? match.bank_id : null;
+    }
+
+    function hideAccountList() {
+        list.classList.add('d-none');
+        list.setAttribute('hidden', '');
+        search.setAttribute('aria-expanded', 'false');
+        if (wrap) {
+            wrap.classList.remove('is-open');
+            var panel = wrap.closest('.daybook-panel');
+            if (panel && !panel.querySelector('.daybook-form-combo.is-open')) {
+                panel.classList.remove('is-combo-open');
+            }
+        }
+    }
+
+    function showAccountList() {
+        list.classList.remove('d-none');
+        list.removeAttribute('hidden');
+        search.setAttribute('aria-expanded', 'true');
+        if (wrap) {
+            wrap.classList.add('is-open');
+            var panel = wrap.closest('.daybook-panel');
+            if (panel) panel.classList.add('is-combo-open');
+        }
+    }
+
+    function syncResetBtn() {
+        if (!resetBtn) return;
+        resetBtn.classList.toggle('d-none', !hidden.value);
+    }
+
+    function clearAccount() {
+        hidden.value = '';
+        search.value = '';
+        hideAccountList();
+        syncResetBtn();
+    }
+
+    function selectAccountRow(row) {
+        if (!row || row.id == null) return;
+        var nid = String(row.id);
+        if (!accountRows.some(function (r) { return String(r.id) === nid; })) {
+            accountRows.push({
+                id: row.id,
+                label: row.label,
+                bank_id: row.bank_id,
+                bank_name: row.bank_name || ''
+            });
+        }
+        if (bankHidden && row.bank_name) {
+            bankHidden.value = row.bank_name;
+            if (bankSearch) bankSearch.value = row.bank_name;
+        }
+        hidden.value = nid;
+        search.value = row.label || '';
+        hideAccountList();
+        syncResetBtn();
+    }
+
+    window.__daybookFormAccountRows = accountRows;
+    window.__daybookSelectPaymentAccount = selectAccountRow;
+
+    function accountsForSelectedBank() {
+        var bankId = selectedBankId();
+        if (!bankId) return [];
+        return accountRows.filter(function (row) {
+            return String(row.bank_id) === String(bankId);
+        });
+    }
+
+    function filterAccountRows(q) {
+        var rows = accountsForSelectedBank();
+        var nq = (q || '').toLowerCase().trim();
+        if (!nq) return rows.slice();
+        return rows.filter(function (row) {
+            return (row.label || '').toLowerCase().indexOf(nq) !== -1;
+        });
+    }
+
+    function renderAccountList(rows) {
+        list.innerHTML = '';
+        if (!selectedBankId()) {
+            var liNeed = document.createElement('li');
+            liNeed.className = 'daybook-form-combo-empty';
+            liNeed.setAttribute('role', 'presentation');
+            liNeed.textContent = 'Select a bank first.';
+            list.appendChild(liNeed);
+            showAccountList();
+            return;
+        }
+        if (!rows.length) {
+            var li0 = document.createElement('li');
+            li0.className = 'daybook-form-combo-empty';
+            li0.setAttribute('role', 'presentation');
+            li0.textContent = accountsForSelectedBank().length ? 'No accounts match.' : 'No accounts for this bank.';
+            list.appendChild(li0);
+            showAccountList();
+            return;
+        }
+        rows.forEach(function (row) {
+            var li = document.createElement('li');
+            li.setAttribute('role', 'none');
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.setAttribute('role', 'option');
+            btn.textContent = row.label;
+            btn.addEventListener('mousedown', function (e) {
+                e.preventDefault();
+            });
+            btn.addEventListener('click', function () {
+                hidden.value = String(row.id);
+                search.value = row.label;
+                if (bankHidden && row.bank_name) {
+                    bankHidden.value = row.bank_name;
+                    if (bankSearch) bankSearch.value = row.bank_name;
+                }
+                hideAccountList();
+                syncResetBtn();
+            });
+            li.appendChild(btn);
+            list.appendChild(li);
+        });
+        showAccountList();
+    }
+
+    function openFilteredAccountList() {
+        renderAccountList(filterAccountRows(search.value));
+    }
+
+    function syncAccountSearchFromHidden() {
+        if (!hidden.value) {
+            search.value = '';
+            syncResetBtn();
+            return;
+        }
+        var match = accountRows.find(function (r) {
+            return String(r.id) === String(hidden.value);
+        });
+        if (!match) {
+            clearAccount();
+            return;
+        }
+        var bankId = selectedBankId();
+        if (bankId && String(match.bank_id) !== String(bankId)) {
+            clearAccount();
+            return;
+        }
+        search.value = match.label;
+        syncResetBtn();
+    }
+
+    syncAccountSearchFromHidden();
+
+    search.addEventListener('focus', openFilteredAccountList);
+    search.addEventListener('input', function () {
+        hidden.value = '';
+        syncResetBtn();
+        openFilteredAccountList();
+    });
+    search.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            e.stopPropagation();
+            hideAccountList();
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!wrap || wrap.contains(e.target)) return;
+        hideAccountList();
+    });
+
+    if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+            clearAccount();
+            search.focus();
+        });
+    }
+
+    document.addEventListener('daybook:payment-bank-changed', function () {
+        syncAccountSearchFromHidden();
+        hideAccountList();
+    });
+
+    if (methodEl) {
+        methodEl.addEventListener('change', function () {
+            if (methodEl.value === 'cash' || methodEl.value === 'adjustment') {
+                clearAccount();
+            }
+        });
+    }
+})();
+
+(function () {
+    var createBtn = document.getElementById('entry_payment_account_create');
+    var modalEl = document.getElementById('daybookCreateAccountModal');
+    var nameInput = document.getElementById('daybook_modal_account_name');
+    var bankHidden = document.getElementById('daybook_modal_account_bank_id');
+    var bankSearch = document.getElementById('daybook_modal_account_bank_search');
+    var bankList = document.getElementById('daybook_modal_account_bank_listbox');
+    var numberInput = document.getElementById('daybook_modal_account_number');
+    var saveBtn = document.getElementById('daybook_modal_account_submit');
+    var errEl = document.getElementById('daybook_modal_account_error');
+    var banksJsonEl = document.getElementById('daybook-form-banks-json');
+    var paymentBankHidden = document.getElementById('entry_payment_bank');
+    var token = document.querySelector('meta[name="csrf-token"]');
+    if (!createBtn || !modalEl || !nameInput || !bankHidden || !bankSearch || !bankList || !saveBtn || !token || typeof bootstrap === 'undefined') return;
+
+    var bankRows = [];
+    if (banksJsonEl) {
+        try {
+            bankRows = JSON.parse(banksJsonEl.textContent) || [];
+        } catch (e) {
+            bankRows = [];
+        }
+    }
+
+    var modal = bootstrap.Modal.getOrCreateInstance(modalEl, { focus: false });
+    var bankWrap = bankSearch.closest('.daybook-form-combo');
+
+    function showErr(msg) {
+        if (!errEl) return;
+        errEl.textContent = msg || '';
+        errEl.classList.toggle('d-none', !msg);
+    }
+
+    function hideBankList() {
+        bankList.classList.add('d-none');
+        bankList.setAttribute('hidden', '');
+        bankSearch.setAttribute('aria-expanded', 'false');
+        if (bankWrap) bankWrap.classList.remove('is-open');
+    }
+
+    function showBankList() {
+        bankList.classList.remove('d-none');
+        bankList.removeAttribute('hidden');
+        bankSearch.setAttribute('aria-expanded', 'true');
+        if (bankWrap) bankWrap.classList.add('is-open');
+    }
+
+    function filterBankRows(q) {
+        var nq = (q || '').toLowerCase().trim();
+        if (!nq) return bankRows.slice();
+        return bankRows.filter(function (row) {
+            return (row.label || '').toLowerCase().indexOf(nq) !== -1;
+        });
+    }
+
+    function renderBankList(rows) {
+        bankList.innerHTML = '';
+        if (!rows.length) {
+            var li0 = document.createElement('li');
+            li0.className = 'daybook-form-combo-empty';
+            li0.setAttribute('role', 'presentation');
+            li0.textContent = bankRows.length ? 'No banks match.' : 'No banks configured.';
+            bankList.appendChild(li0);
+            showBankList();
+            return;
+        }
+        rows.forEach(function (row) {
+            var li = document.createElement('li');
+            li.setAttribute('role', 'none');
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.setAttribute('role', 'option');
+            btn.textContent = row.label;
+            btn.addEventListener('mousedown', function (e) {
+                e.preventDefault();
+            });
+            btn.addEventListener('click', function () {
+                bankHidden.value = String(row.bank_id || '');
+                bankSearch.value = row.label || '';
+                hideBankList();
+            });
+            li.appendChild(btn);
+            bankList.appendChild(li);
+        });
+        showBankList();
+    }
+
+    function openFilteredBankList() {
+        renderBankList(filterBankRows(bankSearch.value));
+    }
+
+    function clearModalFields() {
+        nameInput.value = '';
+        bankHidden.value = '';
+        bankSearch.value = '';
+        if (numberInput) numberInput.value = '';
+        hideBankList();
+        showErr('');
+    }
+
+    function prefillBankFromSettlement() {
+        var bankName = paymentBankHidden ? String(paymentBankHidden.value || '').trim() : '';
+        if (!bankName) return;
+        var match = bankRows.find(function (r) {
+            return String(r.id) === bankName || String(r.label) === bankName;
+        });
+        if (!match) return;
+        bankHidden.value = String(match.bank_id || '');
+        bankSearch.value = match.label || '';
+    }
+
+    bankSearch.addEventListener('focus', openFilteredBankList);
+    bankSearch.addEventListener('input', function () {
+        bankHidden.value = '';
+        openFilteredBankList();
+    });
+    bankSearch.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            e.stopPropagation();
+            hideBankList();
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!modalEl.classList.contains('show') || !bankWrap) return;
+        if (!bankWrap.contains(e.target)) hideBankList();
+    });
+
+    createBtn.addEventListener('click', function () {
+        clearModalFields();
+        prefillBankFromSettlement();
+        createBtn.blur();
+        modal.show();
+    });
+
+    modalEl.addEventListener('shown.bs.modal', function () {
+        if (window.daybookModalFocusText) {
+            window.daybookModalFocusText(nameInput, { scheduleEnsure: true });
+        } else {
+            nameInput.focus();
+        }
+    });
+
+    modalEl.addEventListener('hidden.bs.modal', function () {
+        clearModalFields();
+        saveBtn.disabled = false;
+    });
+
+    nameInput.addEventListener('input', function () {
+        var cleaned = (nameInput.value || '').replace(/[^\p{L}\s]/gu, '');
+        if (cleaned !== nameInput.value) nameInput.value = cleaned;
+    });
+
+    nameInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (!saveBtn.disabled) saveBtn.click();
+        }
+    });
+
+    saveBtn.addEventListener('click', function () {
+        showErr('');
+        var name = (nameInput.value || '').trim();
+        var bankId = bankHidden.value;
+        var accountNumber = numberInput ? (numberInput.value || '').trim() : '';
+        if (!name) {
+            showErr('Please enter an account name.');
+            nameInput.focus();
+            return;
+        }
+        if (!/^[\p{L}\s]+$/u.test(name)) {
+            showErr('Account name may only contain letters and spaces.');
+            nameInput.focus();
+            return;
+        }
+        if (!bankId) {
+            showErr('Please choose a bank.');
+            bankSearch.focus();
+            openFilteredBankList();
+            return;
+        }
+
+        saveBtn.disabled = true;
+        fetch(@json(route('accounts.quick-store')), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': token.getAttribute('content'),
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify({
+                name: name,
+                bank_id: parseInt(bankId, 10),
+                account_number: accountNumber || null
+            })
+        })
+            .then(function (res) {
+                return res.json().then(function (data) {
+                    return { ok: res.ok, status: res.status, data: data };
+                }).catch(function () {
+                    return { ok: false, status: 0, data: {} };
+                });
+            })
+            .then(function (result) {
+                saveBtn.disabled = false;
+                if (result.ok && result.data && result.data.id) {
+                    if (typeof window.__daybookSelectPaymentAccount === 'function') {
+                        window.__daybookSelectPaymentAccount({
+                            id: result.data.id,
+                            label: result.data.label,
+                            bank_id: result.data.bank_id,
+                            bank_name: result.data.bank_name || ''
+                        });
+                    }
+                    modal.hide();
+                    return;
+                }
+
+                var msg = 'Could not create account.';
+                if (result.data && result.data.errors) {
+                    var firstKey = Object.keys(result.data.errors)[0];
+                    if (firstKey && result.data.errors[firstKey] && result.data.errors[firstKey][0]) {
+                        msg = result.data.errors[firstKey][0];
+                    }
+                } else if (result.data && result.data.message) {
+                    msg = result.data.message;
+                }
+                showErr(msg);
+            })
+            .catch(function () {
+                saveBtn.disabled = false;
+                showErr('Could not create account.');
+            });
+    });
 })();
 
 /* Paid by temporarily hidden from daybook UI

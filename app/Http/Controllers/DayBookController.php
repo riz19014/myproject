@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Account;
+use App\Models\Bank;
 use App\Models\Customer;
 use App\Models\DayBookEntry;
 use App\Models\DaybookOpeningBalance;
@@ -401,7 +403,7 @@ class DayBookController extends Controller
             ->whereBetween('entry_date', [$from->toDateString(), $to->toDateString()])
             ->where('link_type', DayBookEntry::LINK_PARTY)
             ->where('link_id', $partyId)
-            ->with(['paidByParty', 'project.landType', 'purchaseFile', 'partySubCategory.category', 'subCategory.category'])
+            ->with(['paidByParty', 'account', 'project.landType', 'purchaseFile', 'partySubCategory.category', 'subCategory.category'])
             ->orderBy('entry_date')
             ->orderBy('id')
             ->get();
@@ -437,7 +439,7 @@ class DayBookController extends Controller
 
         $entries = DayBookEntry::query()
             ->whereBetween('entry_date', [$from->toDateString(), $to->toDateString()])
-            ->with(['paidByParty', 'project.landType', 'purchaseFile', 'partySubCategory.category', 'subCategory.category'])
+            ->with(['paidByParty', 'account', 'project.landType', 'purchaseFile', 'partySubCategory.category', 'subCategory.category'])
             ->orderBy('entry_date')
             ->orderBy('id')
             ->get();
@@ -668,7 +670,7 @@ class DayBookController extends Controller
 
         $entries = DayBookEntry::query()
             ->whereDate('entry_date', $day)
-            ->with(['partySubCategory.category', 'purchaseFile', 'paidByParty'])
+            ->with(['partySubCategory.category', 'purchaseFile', 'paidByParty', 'account'])
             ->orderBy('id')
             ->get();
 
@@ -924,7 +926,7 @@ class DayBookController extends Controller
 
         if ($filtered && $from && $to) {
             $query = DayBookEntry::query()
-                ->with(['project.landType', 'partySubCategory.category', 'subCategory.category', 'purchaseFile', 'paidByParty']);
+                ->with(['project.landType', 'partySubCategory.category', 'subCategory.category', 'purchaseFile', 'paidByParty', 'account']);
 
             // Oldest first so running balance reads top → bottom.
             if ($filterBy === 'created_at') {
@@ -1019,7 +1021,7 @@ class DayBookController extends Controller
     private function buildDaybookSidebarRows(int $limit): Collection
     {
         $entries = DayBookEntry::query()
-            ->with(['project.landType', 'partySubCategory.category', 'subCategory.category', 'purchaseFile', 'paidByParty'])
+            ->with(['project.landType', 'partySubCategory.category', 'subCategory.category', 'purchaseFile', 'paidByParty', 'account'])
             ->orderByDesc('entry_date')
             ->orderByDesc('id')
             ->limit($limit)
@@ -1963,7 +1965,7 @@ class DayBookController extends Controller
             ->whereBetween('entry_date', [$from->toDateString(), $to->toDateString()])
             ->where('link_type', DayBookEntry::LINK_PARTY)
             ->where('link_id', $partyId)
-            ->with(['paidByParty', 'project.landType', 'purchaseFile', 'partySubCategory.category', 'subCategory.category'])
+            ->with(['paidByParty', 'account', 'project.landType', 'purchaseFile', 'partySubCategory.category', 'subCategory.category'])
             ->orderBy('entry_date')
             ->orderBy('id');
 
@@ -2385,14 +2387,49 @@ class DayBookController extends Controller
         if ($method === DayBookEntry::PAYMENT_CASH || $method === DayBookEntry::PAYMENT_ADJUSTMENT) {
             $validated['payment_bank'] = null;
             $validated['payment_reference'] = null;
-        } elseif ($method === DayBookEntry::PAYMENT_ONLINE) {
-            $validated['payment_reference'] = null;
+            $validated['account_id'] = null;
         }
 
         $paidByPartyId = $validated['paid_by_party_id'] ?? null;
         $validated['paid_by_party_id'] = ! empty($paidByPartyId) ? (int) $paidByPartyId : null;
 
+        $accountId = $validated['account_id'] ?? null;
+        $validated['account_id'] = ! empty($accountId) ? (int) $accountId : null;
+
+        if ($validated['account_id']) {
+            $account = Account::query()->with('bank')->find($validated['account_id']);
+            if (! $account) {
+                throw ValidationException::withMessages([
+                    'account_id' => 'The selected account is invalid.',
+                ]);
+            }
+
+            $bankName = trim((string) ($validated['payment_bank'] ?? ''));
+            $accountBankName = trim((string) ($account->bank?->name ?? ''));
+            if ($bankName === '' && $accountBankName !== '') {
+                $validated['payment_bank'] = $accountBankName;
+            } elseif ($accountBankName !== '' && $bankName !== $accountBankName) {
+                throw ValidationException::withMessages([
+                    'account_id' => 'The selected account does not belong to the chosen bank.',
+                ]);
+            }
+        }
+
         return $validated;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function daybookBankNames(?string $include = null): array
+    {
+        $names = Bank::query()->orderBy('name')->pluck('name')->all();
+        $include = $include !== null ? trim($include) : '';
+        if ($include !== '' && ! in_array($include, $names, true)) {
+            $names[] = $include;
+        }
+
+        return $names;
     }
 
     /**
@@ -2479,6 +2516,14 @@ class DayBookController extends Controller
             $request->merge(['payment_method' => DayBookEntry::PAYMENT_CASH]);
         }
 
+        $bankNames = $this->daybookBankNames();
+        $needsBank = in_array($request->input('payment_method'), [
+            DayBookEntry::PAYMENT_ONLINE,
+            DayBookEntry::PAYMENT_CHEQUE,
+            DayBookEntry::PAYMENT_PAYORDER,
+            DayBookEntry::PAYMENT_CASH_DEPOSIT,
+        ], true);
+
         $validated = $request->validate(
             [
                 'entry_date' => ['required', 'date'],
@@ -2494,17 +2539,18 @@ class DayBookController extends Controller
                     DayBookEntry::PAYMENT_ADJUSTMENT,
                 ])],
                 'payment_bank' => Rule::when(
-                    in_array($request->input('payment_method'), [
-                        DayBookEntry::PAYMENT_ONLINE,
-                        DayBookEntry::PAYMENT_CHEQUE,
-                        DayBookEntry::PAYMENT_PAYORDER,
-                        DayBookEntry::PAYMENT_CASH_DEPOSIT,
-                    ], true),
-                    ['required', 'string', 'max:120', Rule::in(array_values(config('pakistan_banks')))],
+                    $needsBank,
+                    ['required', 'string', 'max:120', Rule::in($bankNames)],
+                    ['nullable']
+                ),
+                'account_id' => Rule::when(
+                    $needsBank,
+                    ['nullable', 'integer', Rule::exists('accounts', 'id')],
                     ['nullable']
                 ),
                 'payment_reference' => Rule::when(
                     in_array($request->input('payment_method'), [
+                        DayBookEntry::PAYMENT_ONLINE,
                         DayBookEntry::PAYMENT_CHEQUE,
                         DayBookEntry::PAYMENT_PAYORDER,
                         DayBookEntry::PAYMENT_CASH_DEPOSIT,
@@ -2535,7 +2581,8 @@ class DayBookController extends Controller
                 'paid_by_party_id.exists' => 'The selected paid-by party is invalid.',
                 'party_sub_category_id.exists' => 'The selected sub category is invalid.',
                 'sub_category_id.exists' => 'The selected sub category is invalid.',
-                'payment_bank.in' => 'Please choose a bank from the list.',
+                'payment_bank.in' => 'Please choose a bank from Data Bank.',
+                'account_id.exists' => 'The selected account is invalid.',
                 'sold_area_unit.in' => 'Choose a valid area unit.',
             ]
         );
@@ -2627,7 +2674,7 @@ class DayBookController extends Controller
 
     public function show(DayBookEntry $entry)
     {
-        $entry->load(['partySubCategory.category', 'subCategory.category', 'purchaseFile', 'project.landType', 'paidByParty']);
+        $entry->load(['partySubCategory.category', 'subCategory.category', 'purchaseFile', 'project.landType', 'paidByParty', 'account']);
         $entry = DaybookVoucher::assignIfMissing($entry);
 
         return view('daybook.show', compact('entry'));
@@ -2635,7 +2682,7 @@ class DayBookController extends Controller
 
     public function voucher(DayBookEntry $entry)
     {
-        $entry->load(['partySubCategory.category', 'purchaseFile', 'paidByParty']);
+        $entry->load(['partySubCategory.category', 'purchaseFile', 'paidByParty', 'account']);
         $entry = DaybookVoucher::assignIfMissing($entry);
 
         return view('daybook.voucher', compact('entry'));
@@ -2643,7 +2690,7 @@ class DayBookController extends Controller
 
     public function edit(Request $request, DayBookEntry $entry)
     {
-        $entry->load(['partySubCategory.category', 'purchaseFile', 'paidByParty']);
+        $entry->load(['partySubCategory.category', 'purchaseFile', 'paidByParty', 'account']);
 
         $projects = Project::orderBy('name')->get();
         $parties = Party::orderBy('name')->get();
@@ -2689,6 +2736,7 @@ class DayBookController extends Controller
             'daybookDescriptionDefault' => $entry->description ?? '',
             'daybookPaymentMethodDefault' => $entry->payment_method ?? DayBookEntry::PAYMENT_CASH,
             'daybookPaymentBankDefault' => $entry->payment_bank ?? '',
+            'daybookAccountIdDefault' => $entry->account_id !== null ? (string) $entry->account_id : '',
             'daybookPaymentReferenceDefault' => $entry->payment_reference ?? '',
             'daybookPaidByPartyIdDefault' => $entry->paid_by_party_id !== null ? (string) $entry->paid_by_party_id : '',
             'daybookPurchaseFileIdDefault' => $entry->purchase_file_id !== null ? (string) $entry->purchase_file_id : '',
@@ -2699,6 +2747,14 @@ class DayBookController extends Controller
 
     public function update(Request $request, DayBookEntry $entry)
     {
+        $bankNames = $this->daybookBankNames($entry->payment_bank);
+        $needsBank = in_array($request->input('payment_method'), [
+            DayBookEntry::PAYMENT_ONLINE,
+            DayBookEntry::PAYMENT_CHEQUE,
+            DayBookEntry::PAYMENT_PAYORDER,
+            DayBookEntry::PAYMENT_CASH_DEPOSIT,
+        ], true);
+
         $validated = $request->validate(
             [
                 'entry_date' => ['required', 'date'],
@@ -2714,17 +2770,18 @@ class DayBookController extends Controller
                     DayBookEntry::PAYMENT_ADJUSTMENT,
                 ])],
                 'payment_bank' => Rule::when(
-                    in_array($request->input('payment_method'), [
-                        DayBookEntry::PAYMENT_ONLINE,
-                        DayBookEntry::PAYMENT_CHEQUE,
-                        DayBookEntry::PAYMENT_PAYORDER,
-                        DayBookEntry::PAYMENT_CASH_DEPOSIT,
-                    ], true),
-                    ['required', 'string', 'max:120', Rule::in(array_values(config('pakistan_banks')))],
+                    $needsBank,
+                    ['required', 'string', 'max:120', Rule::in($bankNames)],
+                    ['nullable']
+                ),
+                'account_id' => Rule::when(
+                    $needsBank,
+                    ['nullable', 'integer', Rule::exists('accounts', 'id')],
                     ['nullable']
                 ),
                 'payment_reference' => Rule::when(
                     in_array($request->input('payment_method'), [
+                        DayBookEntry::PAYMENT_ONLINE,
                         DayBookEntry::PAYMENT_CHEQUE,
                         DayBookEntry::PAYMENT_PAYORDER,
                         DayBookEntry::PAYMENT_CASH_DEPOSIT,
@@ -2755,7 +2812,8 @@ class DayBookController extends Controller
                 'paid_by_party_id.exists' => 'The selected paid-by party is invalid.',
                 'party_sub_category_id.exists' => 'The selected sub category is invalid.',
                 'sub_category_id.exists' => 'The selected sub category is invalid.',
-                'payment_bank.in' => 'Please choose a bank from the list.',
+                'payment_bank.in' => 'Please choose a bank from Data Bank.',
+                'account_id.exists' => 'The selected account is invalid.',
                 'sold_area_unit.in' => 'Choose a valid area unit.',
             ]
         );
