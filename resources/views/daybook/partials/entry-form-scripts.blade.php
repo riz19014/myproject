@@ -2073,7 +2073,7 @@
         refRow.classList.toggle('d-none', !showRef);
         if (refLabel) {
             if (m === 'online') {
-                refLabel.textContent = 'Transaction ref #';
+                refLabel.textContent = 'Transaction ref # (optional)';
             } else if (m === 'payorder') {
                 refLabel.textContent = 'Pay order reference #';
             } else if (m === 'cash_deposit') {

@@ -355,7 +355,7 @@
             </div>
         </div>
         @php($daybookPaymentMethodOld = old('payment_method', $daybookPaymentMethodDefault ?? 'cash'))
-        @php($daybookPaymentReferenceLabel = $daybookPaymentMethodOld === 'online' ? 'Transaction ref #' : ($daybookPaymentMethodOld === 'payorder' ? 'Pay order reference #' : ($daybookPaymentMethodOld === 'cash_deposit' ? 'Deposit reference #' : 'Cheque #')))
+        @php($daybookPaymentReferenceLabel = $daybookPaymentMethodOld === 'online' ? 'Transaction ref # (optional)' : ($daybookPaymentMethodOld === 'payorder' ? 'Pay order reference #' : ($daybookPaymentMethodOld === 'cash_deposit' ? 'Deposit reference #' : 'Cheque #')))
         @php($daybookPaymentReferencePlaceholder = $daybookPaymentMethodOld === 'online' ? 'TID / transaction reference' : ($daybookPaymentMethodOld === 'payorder' ? 'Reference number' : ($daybookPaymentMethodOld === 'cash_deposit' ? 'Deposit slip / reference number' : 'Cheque number')))
         {{-- Paid by temporarily hidden from daybook UI
         @php($daybookPaidByPartyIdOld = old('paid_by_party_id', $daybookPaidByPartyIdDefault ?? ''))

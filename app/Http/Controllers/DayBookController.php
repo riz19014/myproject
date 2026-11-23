@@ -2390,6 +2390,9 @@ class DayBookController extends Controller
             $validated['account_id'] = null;
         }
 
+        $paymentReference = isset($validated['payment_reference']) ? trim((string) $validated['payment_reference']) : '';
+        $validated['payment_reference'] = $paymentReference !== '' ? $paymentReference : null;
+
         $paidByPartyId = $validated['paid_by_party_id'] ?? null;
         $validated['paid_by_party_id'] = ! empty($paidByPartyId) ? (int) $paidByPartyId : null;
 
@@ -2550,13 +2553,12 @@ class DayBookController extends Controller
                 ),
                 'payment_reference' => Rule::when(
                     in_array($request->input('payment_method'), [
-                        DayBookEntry::PAYMENT_ONLINE,
                         DayBookEntry::PAYMENT_CHEQUE,
                         DayBookEntry::PAYMENT_PAYORDER,
                         DayBookEntry::PAYMENT_CASH_DEPOSIT,
                     ], true),
                     ['required', 'string', 'max:100'],
-                    ['nullable']
+                    ['nullable', 'string', 'max:100']
                 ),
                 'paid_by_party_id' => ['nullable', 'integer', Rule::exists('parties', 'id')],
                 'project_id' => ['nullable', 'integer', Rule::exists('projects', 'id')],
@@ -2781,13 +2783,12 @@ class DayBookController extends Controller
                 ),
                 'payment_reference' => Rule::when(
                     in_array($request->input('payment_method'), [
-                        DayBookEntry::PAYMENT_ONLINE,
                         DayBookEntry::PAYMENT_CHEQUE,
                         DayBookEntry::PAYMENT_PAYORDER,
                         DayBookEntry::PAYMENT_CASH_DEPOSIT,
                     ], true),
                     ['required', 'string', 'max:100'],
-                    ['nullable']
+                    ['nullable', 'string', 'max:100']
                 ),
                 'paid_by_party_id' => ['nullable', 'integer', Rule::exists('parties', 'id')],
                 'project_id' => ['nullable', 'integer', Rule::exists('projects', 'id')],
