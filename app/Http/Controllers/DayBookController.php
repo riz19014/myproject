@@ -1876,38 +1876,50 @@ class DayBookController extends Controller
             'to_input' => '',
             'report_ready' => false,
             'totals' => null,
-            'noProjectRows' => [],
+            'detailView' => 'no_project',
+            'detailTitle' => 'No Project entries to transfer',
+            'detailRows' => collect(),
+            'detailPaginator' => null,
         ];
 
         if (! $request->filled('_report')) {
             return view('daybook.project-categorization', $emptyPayload);
         }
 
-        $request->validate([
+        $validated = $request->validate([
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
+            'view' => ['nullable', 'string', Rule::in(['total', 'projects', 'files', 'no_project'])],
         ]);
 
+        $detailView = $validated['view'] ?? 'no_project';
         $from_input = $hasFromInput ? (string) $fromRaw : '';
         $to_input = $hasToInput ? (string) $toRaw : '';
 
         if (! $hasFromInput && ! $hasToInput) {
-            $earliest = DayBookEntry::query()->min('entry_date');
-            $from = $earliest ? Carbon::parse($earliest)->startOfDay() : Carbon::today();
+            $earliestRaw = DayBookEntry::query()->min('entry_date');
+            $from = $earliestRaw ? Carbon::parse($earliestRaw)->startOfDay() : Carbon::today();
             $to = Carbon::today();
         } else {
             $to = $hasToInput
                 ? Carbon::parse($toRaw)->startOfDay()
                 : Carbon::today();
-            $from = $hasFromInput
-                ? Carbon::parse($fromRaw)->startOfDay()
-                : ($earliest = DayBookEntry::query()->min('entry_date')
-                    ? Carbon::parse($earliest)->startOfDay()
-                    : $to->copy()->startOfMonth());
+            if ($hasFromInput) {
+                $from = Carbon::parse($fromRaw)->startOfDay();
+            } else {
+                $earliestRaw = DayBookEntry::query()->min('entry_date');
+                $from = $earliestRaw
+                    ? Carbon::parse($earliestRaw)->startOfDay()
+                    : $to->copy()->startOfMonth();
+            }
         }
 
         if ($from->gt($to)) {
-            [$from, $to] = [$to->copy(), $from->copy()];
+            if ($hasFromInput && $hasToInput) {
+                [$from, $to] = [$to->copy(), $from->copy()];
+            } else {
+                $from = $to->copy();
+            }
         }
 
         $maxDays = 366 * 40;
@@ -1915,7 +1927,19 @@ class DayBookController extends Controller
             $from = $to->copy()->subDays($maxDays);
         }
 
-        [$totals, $noProjectRows] = $this->buildProjectCategorizationReport($from, $to);
+        $totals = $this->projectCategorizationTotals($from, $to);
+        $paginator = $this->projectCategorizationDetailPaginator($from, $to, $detailView);
+        $detailRows = $this->mapProjectCategorizationDetailRows(
+            collect($paginator->items()),
+            $detailView === 'no_project'
+        );
+
+        $detailTitles = [
+            'total' => 'All entries',
+            'projects' => 'Entries under Projects',
+            'files' => 'Entries under Files',
+            'no_project' => 'No Project entries to transfer',
+        ];
 
         return view('daybook.project-categorization', [
             'from' => $from,
@@ -1924,14 +1948,17 @@ class DayBookController extends Controller
             'to_input' => $to_input,
             'report_ready' => true,
             'totals' => $totals,
-            'noProjectRows' => $noProjectRows,
+            'detailView' => $detailView,
+            'detailTitle' => $detailTitles[$detailView],
+            'detailRows' => $detailRows,
+            'detailPaginator' => $paginator,
         ]);
     }
 
     /**
-     * @return array{0: array{total: int, under_projects: int, under_files: int, no_project: int, project_only: int, project_and_file: int}, 1: list<array<string, mixed>>}
+     * @return array{total: int, under_projects: int, under_files: int, no_project: int, project_only: int, project_and_file: int}
      */
-    private function buildProjectCategorizationReport(Carbon $from, Carbon $to): array
+    private function projectCategorizationTotals(Carbon $from, Carbon $to): array
     {
         $fromStr = $from->toDateString();
         $toStr = $to->toDateString();
@@ -1946,7 +1973,7 @@ class DayBookController extends Controller
             ->selectRaw('SUM(CASE WHEN (project_id IS NOT NULL AND project_id > 0) AND (purchase_file_id IS NOT NULL AND purchase_file_id > 0) THEN 1 ELSE 0 END) as project_and_file')
             ->first();
 
-        $totals = [
+        return [
             'total' => (int) ($row->total ?? 0),
             'under_projects' => (int) ($row->under_projects ?? 0),
             'under_files' => (int) ($row->under_files ?? 0),
@@ -1954,67 +1981,105 @@ class DayBookController extends Controller
             'project_only' => (int) ($row->project_only ?? 0),
             'project_and_file' => (int) ($row->project_and_file ?? 0),
         ];
+    }
 
-        $noProjectEntries = DayBookEntry::query()
-            ->with(['paidByParty', 'purchaseFile'])
-            ->whereBetween('entry_date', [$fromStr, $toStr])
-            ->where(function ($q) {
+    /**
+     * @return \Illuminate\Contracts\Pagination\LengthAwarePaginator<int, DayBookEntry>
+     */
+    private function projectCategorizationDetailPaginator(Carbon $from, Carbon $to, string $view)
+    {
+        $query = DayBookEntry::query()
+            ->with(['project', 'purchaseFile', 'paidByParty'])
+            ->whereBetween('entry_date', [$from->toDateString(), $to->toDateString()]);
+
+        match ($view) {
+            'projects' => $query->whereNotNull('project_id')->where('project_id', '>', 0),
+            'files' => $query->whereNotNull('purchase_file_id')->where('purchase_file_id', '>', 0),
+            'no_project' => $query->where(function ($q) {
                 $q->whereNull('project_id')->orWhere('project_id', 0);
-            })
+            }),
+            default => null,
+        };
+
+        return $query
             ->orderBy('entry_date')
             ->orderBy('id')
-            ->get();
+            ->paginate(50)
+            ->withQueryString();
+    }
 
-        $partyIds = $noProjectEntries
-            ->filter(fn (DayBookEntry $e) => $e->link_type === DayBookEntry::LINK_PARTY && $e->link_id)
-            ->pluck('link_id')
-            ->unique()
-            ->map(fn ($id) => (int) $id)
-            ->values()
-            ->all();
-
-        $parties = $partyIds === []
-            ? collect()
-            : Party::query()->with('projects')->whereIn('id', $partyIds)->get()->keyBy('id');
-
+    /**
+     * @param  \Illuminate\Support\Collection<int, DayBookEntry>  $entries
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    private function mapProjectCategorizationDetailRows(Collection $entries, bool $includeSuggestions = false): Collection
+    {
         $partyProjectHints = [];
-        if ($partyIds !== []) {
-            $hintAgg = DayBookEntry::query()
-                ->where('link_type', DayBookEntry::LINK_PARTY)
-                ->whereIn('link_id', $partyIds)
-                ->whereNotNull('project_id')
-                ->where('project_id', '>', 0)
-                ->selectRaw('link_id, project_id, COUNT(*) as c')
-                ->groupBy('link_id', 'project_id')
-                ->get();
+        $parties = collect();
 
-            $hintProjectIds = $hintAgg->pluck('project_id')->unique()->map(fn ($id) => (int) $id)->all();
-            $hintProjects = $hintProjectIds === []
+        if ($includeSuggestions) {
+            $partyIds = $entries
+                ->filter(fn (DayBookEntry $e) => $e->link_type === DayBookEntry::LINK_PARTY && $e->link_id)
+                ->pluck('link_id')
+                ->unique()
+                ->map(fn ($id) => (int) $id)
+                ->values()
+                ->all();
+
+            $parties = $partyIds === []
                 ? collect()
-                : Project::query()->whereIn('id', $hintProjectIds)->get(['id', 'name', 'is_dha'])->keyBy('id');
+                : Party::query()->with('projects')->whereIn('id', $partyIds)->get()->keyBy('id');
 
-            foreach ($hintAgg as $agg) {
-                $pid = (int) $agg->link_id;
-                $project = $hintProjects->get((int) $agg->project_id);
-                if (! $project) {
-                    continue;
+            if ($partyIds !== []) {
+                $hintAgg = DayBookEntry::query()
+                    ->where('link_type', DayBookEntry::LINK_PARTY)
+                    ->whereIn('link_id', $partyIds)
+                    ->whereNotNull('project_id')
+                    ->where('project_id', '>', 0)
+                    ->selectRaw('link_id, project_id, COUNT(*) as c')
+                    ->groupBy('link_id', 'project_id')
+                    ->get();
+
+                $hintProjectIds = $hintAgg->pluck('project_id')->unique()->map(fn ($id) => (int) $id)->all();
+                $hintProjects = $hintProjectIds === []
+                    ? collect()
+                    : Project::query()->whereIn('id', $hintProjectIds)->get(['id', 'name', 'is_dha'])->keyBy('id');
+
+                foreach ($hintAgg as $agg) {
+                    $pid = (int) $agg->link_id;
+                    $project = $hintProjects->get((int) $agg->project_id);
+                    if (! $project) {
+                        continue;
+                    }
+                    $partyProjectHints[$pid][] = [
+                        'project_id' => (int) $project->id,
+                        'project_name' => $project->name,
+                        'project_is_dha' => $project->isDha(),
+                        'entries_count' => (int) $agg->c,
+                    ];
                 }
-                $partyProjectHints[$pid][] = [
-                    'project_id' => (int) $project->id,
-                    'project_name' => $project->name,
-                    'project_is_dha' => $project->isDha(),
-                    'entries_count' => (int) $agg->c,
-                ];
-            }
 
-            foreach ($partyProjectHints as $pid => $list) {
-                usort($list, fn ($a, $b) => $b['entries_count'] <=> $a['entries_count']);
-                $partyProjectHints[$pid] = $list;
+                foreach ($partyProjectHints as $pid => $list) {
+                    usort($list, fn ($a, $b) => $b['entries_count'] <=> $a['entries_count']);
+                    $partyProjectHints[$pid] = $list;
+                }
             }
         }
 
-        $noProjectRows = [];
-        foreach ($noProjectEntries as $entry) {
+        if (! $includeSuggestions) {
+            $partyIds = $entries
+                ->filter(fn (DayBookEntry $e) => $e->link_type === DayBookEntry::LINK_PARTY && $e->link_id)
+                ->pluck('link_id')
+                ->unique()
+                ->map(fn ($id) => (int) $id)
+                ->values()
+                ->all();
+            $parties = $partyIds === []
+                ? collect()
+                : Party::query()->whereIn('id', $partyIds)->get()->keyBy('id');
+        }
+
+        return $entries->map(function (DayBookEntry $entry) use ($includeSuggestions, $parties, $partyProjectHints) {
             $party = null;
             $linkedProjects = [];
             $daybookHints = [];
@@ -2022,22 +2087,26 @@ class DayBookController extends Controller
 
             if ($entry->link_type === DayBookEntry::LINK_PARTY && $entry->link_id) {
                 $party = $parties->get((int) $entry->link_id);
-                $daybookHints = $partyProjectHints[(int) $entry->link_id] ?? [];
-                if ($party) {
-                    $linkedProjects = $party->projects->map(fn (Project $p) => [
-                        'project_id' => (int) $p->id,
-                        'project_name' => $p->name,
-                        'project_is_dha' => $p->isDha(),
-                    ])->values()->all();
-                }
-                if ($daybookHints !== []) {
-                    $suggested = $daybookHints[0];
-                } elseif (count($linkedProjects) === 1) {
-                    $suggested = $linkedProjects[0];
+                if ($includeSuggestions) {
+                    $daybookHints = $partyProjectHints[(int) $entry->link_id] ?? [];
+                    if ($party) {
+                        $linkedProjects = $party->projects->map(fn (Project $p) => [
+                            'project_id' => (int) $p->id,
+                            'project_name' => $p->name,
+                            'project_is_dha' => $p->isDha(),
+                        ])->values()->all();
+                    }
+                    if ($daybookHints !== []) {
+                        $suggested = $daybookHints[0];
+                    } elseif (count($linkedProjects) === 1) {
+                        $suggested = $linkedProjects[0];
+                    }
                 }
             }
 
-            $noProjectRows[] = [
+            $project = $entry->project;
+
+            return [
                 'id' => (int) $entry->id,
                 'entry_date' => $entry->entry_date?->toDateString(),
                 'voucher_no' => $entry->voucher_no,
@@ -2049,6 +2118,9 @@ class DayBookController extends Controller
                 'link_label' => $entry->getLinkLabel(),
                 'party_id' => $party?->id,
                 'party_name' => $party?->name,
+                'project_id' => $project?->id,
+                'project_name' => $project?->name,
+                'project_is_dha' => $project ? $project->isDha() : false,
                 'purchase_file_id' => $entry->purchase_file_id,
                 'file_name' => $entry->purchaseFile?->file_name,
                 'daybook_hints' => $daybookHints,
@@ -2058,9 +2130,7 @@ class DayBookController extends Controller
                 'suggested_project_is_dha' => $suggested['project_is_dha'] ?? false,
                 'edit_url' => route('daybook.edit', $entry),
             ];
-        }
-
-        return [$totals, $noProjectRows];
+        })->values();
     }
 
     /**
