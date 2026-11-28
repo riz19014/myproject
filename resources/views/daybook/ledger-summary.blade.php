@@ -183,6 +183,7 @@
                 <a class="btn btn-outline-theme" id="ledger-summary-pdf-one" href="{{ route('daybook.ledger-summary.pdf', $pdfOneQuery) }}">Print this project</a>
                 <button type="button" class="btn btn-outline-theme" onclick="window.print()">Print view</button>
             @endif
+            <a class="btn btn-outline-theme" href="{{ route('daybook.project-categorization') }}">Project categorization</a>
             <a class="btn btn-outline-theme" href="{{ route('daybook.index') }}">Daybook</a>
         </div>
     </div>

@@ -1,0 +1,238 @@
+@extends('layouts.app')
+
+@section('title', 'Project categorization')
+
+@section('main_class', 'container-fluid px-3 pb-4 pt-0')
+
+@push('head')
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
+    <style>
+        .cat-stat-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 0.75rem;
+        }
+        .cat-stat {
+            border: 1px solid #e2e8f0;
+            border-radius: 0.5rem;
+            padding: 0.85rem 1rem;
+            background: #f8fafc;
+        }
+        .cat-stat__label {
+            display: block;
+            font-size: 0.75rem;
+            color: #64748b;
+            margin-bottom: 0.25rem;
+        }
+        .cat-stat__value {
+            font-size: 1.35rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: #0f172a;
+            line-height: 1.2;
+        }
+        .cat-stat.is-warn {
+            background: #fffbeb;
+            border-color: rgba(217, 119, 6, 0.35);
+        }
+        .cat-stat.is-warn .cat-stat__value {
+            color: #b45309;
+        }
+        .cat-hint-list {
+            margin: 0;
+            padding-left: 1.1rem;
+            font-size: 0.75rem;
+            color: #475569;
+        }
+        .cat-hint-list li + li {
+            margin-top: 0.15rem;
+        }
+    </style>
+@endpush
+
+@section('content')
+@php
+    $report_ready = $report_ready ?? false;
+    $from_input = $from_input ?? '';
+    $to_input = $to_input ?? '';
+    $totals = $totals ?? null;
+    $noProjectRows = $noProjectRows ?? [];
+@endphp
+
+<div class="no-print mb-3">
+    <div class="d-flex flex-wrap align-items-end gap-3">
+        <form method="get" action="{{ route('daybook.project-categorization') }}" class="d-flex flex-wrap align-items-end gap-3 flex-grow-1" id="project-categorization-form">
+            <input type="hidden" name="_report" value="1">
+            <div>
+                <label for="project-cat-from" class="form-label small text-muted mb-0">From <span class="fw-normal">(optional)</span></label>
+                <input type="text" name="from" id="project-cat-from" class="form-control form-control-theme" value="{{ old('from', $from_input) }}" placeholder="Earliest entry" autocomplete="off">
+            </div>
+            <div>
+                <label for="project-cat-to" class="form-label small text-muted mb-0">To <span class="fw-normal">(optional)</span></label>
+                <input type="text" name="to" id="project-cat-to" class="form-control form-control-theme" value="{{ old('to', $to_input) }}" placeholder="Today" autocomplete="off">
+            </div>
+            <button type="submit" class="btn btn-theme">Show report</button>
+            <a href="{{ route('daybook.project-categorization') }}" class="btn btn-outline-theme">Clear</a>
+        </form>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-theme" href="{{ route('daybook.ledger-summary') }}">Ledger summary</a>
+            <a class="btn btn-outline-theme" href="{{ route('daybook.index') }}">Daybook</a>
+        </div>
+    </div>
+</div>
+
+<div class="card card-theme mb-4">
+    <div class="card-body">
+        <h1 class="h5 mb-2">Project categorization report</h1>
+        @if($report_ready && $from && $to)
+            <p class="text-muted small mb-0">
+                {{ $from->format('j M Y') }} — {{ $to->format('j M Y') }}
+                · all daybook entries in range
+            </p>
+        @else
+            <p class="text-muted small mb-0">
+                Choose a date range (or leave blank for all history), then Show report to see Projects / Files / No Project totals.
+            </p>
+        @endif
+    </div>
+</div>
+
+@if(! $report_ready)
+    <div class="card card-theme">
+        <div class="card-body">
+            <p class="text-muted small mb-0">No report loaded yet.</p>
+        </div>
+    </div>
+@else
+    <div class="card card-theme mb-4">
+        <div class="card-body">
+            <h2 class="h6 mb-3">Overview</h2>
+            <div class="cat-stat-grid mb-3">
+                <div class="cat-stat">
+                    <span class="cat-stat__label">Total entries</span>
+                    <span class="cat-stat__value">{{ number_format($totals['total']) }}</span>
+                </div>
+                <div class="cat-stat">
+                    <span class="cat-stat__label">Under Projects</span>
+                    <span class="cat-stat__value">{{ number_format($totals['under_projects']) }}</span>
+                </div>
+                <div class="cat-stat">
+                    <span class="cat-stat__label">Under Files</span>
+                    <span class="cat-stat__value">{{ number_format($totals['under_files']) }}</span>
+                </div>
+                <div class="cat-stat is-warn">
+                    <span class="cat-stat__label">No Project</span>
+                    <span class="cat-stat__value">{{ number_format($totals['no_project']) }}</span>
+                </div>
+            </div>
+            <p class="small text-muted mb-0">
+                Files sit under projects:
+                <strong>{{ number_format($totals['project_and_file']) }}</strong> have both project + file,
+                <strong>{{ number_format($totals['project_only']) }}</strong> have project only (no file).
+                <strong>{{ number_format($totals['no_project']) }}</strong>
+                {{ $totals['no_project'] === 1 ? 'entry needs' : 'entries need' }}
+                transfer to a project.
+            </p>
+        </div>
+    </div>
+
+    <div class="card card-theme mb-4">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 class="h6 mb-0">No Project entries to transfer</h2>
+                <span class="small text-muted">{{ number_format(count($noProjectRows)) }} row{{ count($noProjectRows) === 1 ? '' : 's' }}</span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm mb-0 align-middle">
+                    <thead class="text-nowrap">
+                        <tr class="table-dark">
+                            <th scope="col">Date</th>
+                            <th scope="col">Voucher</th>
+                            <th scope="col">Type</th>
+                            <th scope="col" class="text-end">Amount</th>
+                            <th scope="col">Linked to</th>
+                            <th scope="col">Description</th>
+                            <th scope="col">Suggested project</th>
+                            <th scope="col" class="no-print">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($noProjectRows as $row)
+                            <tr>
+                                <td class="text-nowrap">{{ $row['entry_date'] ? \Carbon\Carbon::parse($row['entry_date'])->format('j M Y') : '—' }}</td>
+                                <td class="font-monospace">{{ $row['voucher_no'] ?? '—' }}</td>
+                                <td>
+                                    <span class="{{ $row['type'] === 'cash_in' ? 'text-success' : 'text-danger' }}">
+                                        {{ $row['type_label'] }}
+                                    </span>
+                                </td>
+                                <td class="text-end font-monospace text-nowrap">Rs {{ number_format($row['amount'], 0) }}</td>
+                                <td>
+                                    {{ $row['link_label'] }}
+                                    @if(! empty($row['linked_projects']))
+                                        <div class="small text-muted mt-1">
+                                            Party projects:
+                                            {{ collect($row['linked_projects'])->pluck('project_name')->implode(', ') }}
+                                        </div>
+                                    @endif
+                                </td>
+                                <td style="max-width: 14rem;">
+                                    {{ $row['description'] !== '' ? $row['description'] : '—' }}
+                                </td>
+                                <td>
+                                    @if($row['suggested_project_name'])
+                                        <x-project-name :name="$row['suggested_project_name']" :is-dha="$row['suggested_project_is_dha']" />
+                                        @if(! empty($row['daybook_hints']) && count($row['daybook_hints']) > 1)
+                                            <ul class="cat-hint-list mt-1">
+                                                @foreach(array_slice($row['daybook_hints'], 0, 3) as $hint)
+                                                    <li>{{ $hint['project_name'] }} ({{ $hint['entries_count'] }})</li>
+                                                @endforeach
+                                            </ul>
+                                        @elseif(! empty($row['daybook_hints']))
+                                            <div class="small text-muted mt-1">
+                                                Based on {{ $row['daybook_hints'][0]['entries_count'] }} other entr{{ $row['daybook_hints'][0]['entries_count'] === 1 ? 'y' : 'ies' }} for this party
+                                            </div>
+                                        @else
+                                            <div class="small text-muted mt-1">Only linked project for this party</div>
+                                        @endif
+                                    @else
+                                        <span class="text-muted">Manual review</span>
+                                    @endif
+                                </td>
+                                <td class="no-print text-nowrap">
+                                    <a class="btn btn-sm btn-outline-theme" href="{{ $row['edit_url'] }}">Edit</a>
+                                    @if($row['party_id'])
+                                        <a
+                                            class="btn btn-sm btn-pink"
+                                            href="{{ route('daybook.ledger-summary', ['_summary' => 1, 'party_id' => $row['party_id'], 'project_id' => 0, 'from' => $from_input !== '' ? $from_input : $from?->toDateString(), 'to' => $to_input !== '' ? $to_input : $to?->toDateString()]) }}"
+                                        >Ledger</a>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="8" class="text-muted text-center py-4">
+                                    All entries in this range already have a project.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+@endif
+@endsection
+
+@push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
+<script>
+(function () {
+    if (typeof flatpickr === 'undefined') return;
+    var opts = { dateFormat: 'Y-m-d', allowInput: true, disableMobile: true };
+    flatpickr('#project-cat-from', opts);
+    flatpickr('#project-cat-to', opts);
+})();
+</script>
+@endpush
