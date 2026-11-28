@@ -317,15 +317,7 @@
                                     </span>
                                 </td>
                                 <td class="text-end font-monospace text-nowrap">Rs {{ number_format($row['amount'], 0) }}</td>
-                                <td>
-                                    {{ $row['link_label'] }}
-                                    @if($showSuggestions && ! empty($row['linked_projects']))
-                                        <div class="small text-muted mt-1">
-                                            Party projects:
-                                            {{ collect($row['linked_projects'])->pluck('project_name')->implode(', ') }}
-                                        </div>
-                                    @endif
-                                </td>
+                                <td>{{ $row['link_label'] }}</td>
                                 <td>
                                     @if($row['project_name'])
                                         <x-project-name :name="$row['project_name']" :is-dha="$row['project_is_dha']" />
