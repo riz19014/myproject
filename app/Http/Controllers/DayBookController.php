@@ -1876,10 +1876,13 @@ class DayBookController extends Controller
             'to_input' => '',
             'report_ready' => false,
             'totals' => null,
-            'detailView' => 'no_project',
-            'detailTitle' => 'No Project entries to transfer',
+            'detailView' => 'total',
+            'detailTitle' => 'All entries',
             'detailRows' => collect(),
             'detailPaginator' => null,
+            'detailTotal' => 0,
+            'srStart' => 1,
+            'showAll' => false,
         ];
 
         if (! $request->filled('_report')) {
@@ -1889,10 +1892,19 @@ class DayBookController extends Controller
         $validated = $request->validate([
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
-            'view' => ['nullable', 'string', Rule::in(['total', 'projects', 'files', 'no_project'])],
+            'view' => ['nullable', 'string', Rule::in([
+                'total',
+                'complete',
+                'project_missing',
+                'file_missing',
+                'neither',
+                'double',
+            ])],
+            'all' => ['nullable', 'boolean'],
         ]);
 
-        $detailView = $validated['view'] ?? 'no_project';
+        $detailView = $validated['view'] ?? 'total';
+        $showAll = $request->boolean('all');
         $from_input = $hasFromInput ? (string) $fromRaw : '';
         $to_input = $hasToInput ? (string) $toRaw : '';
 
@@ -1928,17 +1940,23 @@ class DayBookController extends Controller
         }
 
         $totals = $this->projectCategorizationTotals($from, $to);
-        $paginator = $this->projectCategorizationDetailPaginator($from, $to, $detailView);
-        $detailRows = $this->mapProjectCategorizationDetailRows(
-            collect($paginator->items()),
-            $detailView === 'no_project'
+        [$entries, $paginator, $detailTotal, $srStart] = $this->projectCategorizationDetailEntries(
+            $from,
+            $to,
+            $detailView,
+            $showAll,
+            max(1, (int) $request->input('page', 1))
         );
+        $includeSuggestions = in_array($detailView, ['project_missing', 'neither'], true);
+        $detailRows = $this->mapProjectCategorizationDetailRows($entries, $includeSuggestions);
 
         $detailTitles = [
             'total' => 'All entries',
-            'projects' => 'Entries under Projects',
-            'files' => 'Entries under Files',
-            'no_project' => 'No Project entries to transfer',
+            'complete' => 'Complete entries (project + file)',
+            'project_missing' => 'Project missing',
+            'file_missing' => 'File missing',
+            'neither' => 'No project + file',
+            'double' => 'Double entries (same party, date, amount)',
         ];
 
         return view('daybook.project-categorization', [
@@ -1952,11 +1970,14 @@ class DayBookController extends Controller
             'detailTitle' => $detailTitles[$detailView],
             'detailRows' => $detailRows,
             'detailPaginator' => $paginator,
+            'detailTotal' => $detailTotal,
+            'srStart' => $srStart,
+            'showAll' => $showAll,
         ]);
     }
 
     /**
-     * @return array{total: int, under_projects: int, under_files: int, no_project: int, project_only: int, project_and_file: int}
+     * @return array{total: int, complete: int, project_missing: int, file_missing: int, neither: int, double: int}
      */
     private function projectCategorizationTotals(Carbon $from, Carbon $to): array
     {
@@ -1966,46 +1987,101 @@ class DayBookController extends Controller
         $row = DayBookEntry::query()
             ->whereBetween('entry_date', [$fromStr, $toStr])
             ->selectRaw('COUNT(*) as total')
-            ->selectRaw('SUM(CASE WHEN project_id IS NOT NULL AND project_id > 0 THEN 1 ELSE 0 END) as under_projects')
-            ->selectRaw('SUM(CASE WHEN purchase_file_id IS NOT NULL AND purchase_file_id > 0 THEN 1 ELSE 0 END) as under_files')
-            ->selectRaw('SUM(CASE WHEN project_id IS NULL OR project_id = 0 THEN 1 ELSE 0 END) as no_project')
-            ->selectRaw('SUM(CASE WHEN (project_id IS NOT NULL AND project_id > 0) AND (purchase_file_id IS NULL OR purchase_file_id = 0) THEN 1 ELSE 0 END) as project_only')
-            ->selectRaw('SUM(CASE WHEN (project_id IS NOT NULL AND project_id > 0) AND (purchase_file_id IS NOT NULL AND purchase_file_id > 0) THEN 1 ELSE 0 END) as project_and_file')
+            ->selectRaw('SUM(CASE WHEN (project_id IS NOT NULL AND project_id > 0) AND (purchase_file_id IS NOT NULL AND purchase_file_id > 0) THEN 1 ELSE 0 END) as complete')
+            ->selectRaw('SUM(CASE WHEN project_id IS NULL OR project_id = 0 THEN 1 ELSE 0 END) as project_missing')
+            ->selectRaw('SUM(CASE WHEN purchase_file_id IS NULL OR purchase_file_id = 0 THEN 1 ELSE 0 END) as file_missing')
+            ->selectRaw('SUM(CASE WHEN (project_id IS NULL OR project_id = 0) AND (purchase_file_id IS NULL OR purchase_file_id = 0) THEN 1 ELSE 0 END) as neither')
             ->first();
 
         return [
             'total' => (int) ($row->total ?? 0),
-            'under_projects' => (int) ($row->under_projects ?? 0),
-            'under_files' => (int) ($row->under_files ?? 0),
-            'no_project' => (int) ($row->no_project ?? 0),
-            'project_only' => (int) ($row->project_only ?? 0),
-            'project_and_file' => (int) ($row->project_and_file ?? 0),
+            'complete' => (int) ($row->complete ?? 0),
+            'project_missing' => (int) ($row->project_missing ?? 0),
+            'file_missing' => (int) ($row->file_missing ?? 0),
+            'neither' => (int) ($row->neither ?? 0),
+            'double' => count($this->projectCategorizationDoubleEntryIds($from, $to)),
         ];
     }
 
     /**
-     * @return \Illuminate\Contracts\Pagination\LengthAwarePaginator<int, DayBookEntry>
+     * Entry IDs that share the same party, date, and amount with at least one other entry.
+     *
+     * @return list<int>
      */
-    private function projectCategorizationDetailPaginator(Carbon $from, Carbon $to, string $view)
+    private function projectCategorizationDoubleEntryIds(Carbon $from, Carbon $to): array
+    {
+        $fromStr = $from->toDateString();
+        $toStr = $to->toDateString();
+
+        return DayBookEntry::query()
+            ->whereBetween('entry_date', [$fromStr, $toStr])
+            ->where('link_type', DayBookEntry::LINK_PARTY)
+            ->whereNotNull('link_id')
+            ->whereExists(function ($q) use ($fromStr, $toStr) {
+                $q->select(DB::raw(1))
+                    ->from('day_book_entries as d2')
+                    ->whereColumn('d2.link_id', 'day_book_entries.link_id')
+                    ->whereColumn('d2.entry_date', 'day_book_entries.entry_date')
+                    ->whereColumn('d2.amount', 'day_book_entries.amount')
+                    ->where('d2.link_type', DayBookEntry::LINK_PARTY)
+                    ->whereBetween('d2.entry_date', [$fromStr, $toStr])
+                    ->whereColumn('d2.id', '!=', 'day_book_entries.id');
+            })
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array{0: \Illuminate\Support\Collection<int, DayBookEntry>, 1: \Illuminate\Contracts\Pagination\LengthAwarePaginator<int, DayBookEntry>|null, 2: int, 3: int}
+     */
+    private function projectCategorizationDetailEntries(Carbon $from, Carbon $to, string $view, bool $showAll, int $page = 1): array
     {
         $query = DayBookEntry::query()
             ->with(['project', 'purchaseFile', 'paidByParty'])
             ->whereBetween('entry_date', [$from->toDateString(), $to->toDateString()]);
 
         match ($view) {
-            'projects' => $query->whereNotNull('project_id')->where('project_id', '>', 0),
-            'files' => $query->whereNotNull('purchase_file_id')->where('purchase_file_id', '>', 0),
-            'no_project' => $query->where(function ($q) {
+            'complete' => $query
+                ->whereNotNull('project_id')->where('project_id', '>', 0)
+                ->whereNotNull('purchase_file_id')->where('purchase_file_id', '>', 0),
+            'project_missing' => $query->where(function ($q) {
                 $q->whereNull('project_id')->orWhere('project_id', 0);
             }),
+            'file_missing' => $query->where(function ($q) {
+                $q->whereNull('purchase_file_id')->orWhere('purchase_file_id', 0);
+            }),
+            'neither' => $query->where(function ($q) {
+                $q->whereNull('project_id')->orWhere('project_id', 0);
+            })->where(function ($q) {
+                $q->whereNull('purchase_file_id')->orWhere('purchase_file_id', 0);
+            }),
+            'double' => $query->whereIn('id', $this->projectCategorizationDoubleEntryIds($from, $to) ?: [0]),
             default => null,
         };
 
-        return $query
-            ->orderBy('entry_date')
-            ->orderBy('id')
-            ->paginate(50)
-            ->withQueryString();
+        if ($view === 'double') {
+            $query->orderBy('link_id')->orderBy('entry_date')->orderBy('amount')->orderBy('id');
+        } else {
+            $query->orderBy('entry_date')->orderBy('id');
+        }
+
+        if ($showAll) {
+            $entries = $query->get();
+
+            return [$entries, null, $entries->count(), 1];
+        }
+
+        $paginator = $query->paginate(50, ['*'], 'page', $page)->withQueryString();
+
+        return [
+            collect($paginator->items()),
+            $paginator,
+            (int) $paginator->total(),
+            (int) ($paginator->firstItem() ?: 1),
+        ];
     }
 
     /**

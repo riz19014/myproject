@@ -66,6 +66,38 @@
         .cat-stat.is-warn .cat-stat__value {
             color: #b45309;
         }
+        .cat-stat.is-ok {
+            background: #f0fdf4;
+            border-color: rgba(22, 163, 74, 0.3);
+        }
+        .cat-stat.is-ok:hover {
+            background: #ecfdf5;
+            border-color: rgba(22, 163, 74, 0.5);
+        }
+        .cat-stat.is-ok.is-active {
+            border-color: #15803d;
+            box-shadow: 0 0 0 1px #15803d;
+            background: #ecfdf5;
+        }
+        .cat-stat.is-ok .cat-stat__value {
+            color: #15803d;
+        }
+        .cat-stat.is-danger {
+            background: #fef2f2;
+            border-color: rgba(220, 38, 38, 0.3);
+        }
+        .cat-stat.is-danger:hover {
+            background: #fee2e2;
+            border-color: rgba(220, 38, 38, 0.5);
+        }
+        .cat-stat.is-danger.is-active {
+            border-color: #b91c1c;
+            box-shadow: 0 0 0 1px #b91c1c;
+            background: #fee2e2;
+        }
+        .cat-stat.is-danger .cat-stat__value {
+            color: #b91c1c;
+        }
         .cat-hint-list {
             margin: 0;
             padding-left: 1.1rem;
@@ -90,16 +122,27 @@
     $from_input = $from_input ?? '';
     $to_input = $to_input ?? '';
     $totals = $totals ?? null;
-    $detailView = $detailView ?? 'no_project';
-    $detailTitle = $detailTitle ?? 'No Project entries to transfer';
+    $detailView = $detailView ?? 'total';
+    $detailTitle = $detailTitle ?? 'All entries';
     $detailRows = $detailRows ?? collect();
     $detailPaginator = $detailPaginator ?? null;
+    $detailTotal = $detailTotal ?? $detailRows->count();
+    $srStart = (int) ($srStart ?? 1);
+    $showAll = (bool) ($showAll ?? false);
     $baseQuery = array_filter([
         '_report' => 1,
         'from' => $from_input !== '' ? $from_input : null,
         'to' => $to_input !== '' ? $to_input : null,
+        'all' => $showAll ? 1 : null,
     ], fn ($v) => $v !== null && $v !== '');
-    $showSuggestions = $detailView === 'no_project';
+    $showSuggestions = in_array($detailView, ['project_missing', 'neither'], true);
+    $colspan = ($showSuggestions ? 10 : 9) + 1;
+    $showAllQuery = $baseQuery + ['view' => $detailView, 'all' => 1];
+    $paginateQuery = array_filter(
+        $baseQuery + ['view' => $detailView],
+        fn ($v, $k) => $k !== 'all',
+        ARRAY_FILTER_USE_BOTH
+    );
 @endphp
 
 <div class="no-print mb-3">
@@ -107,6 +150,9 @@
         <form method="get" action="{{ route('daybook.project-categorization') }}" class="d-flex flex-wrap align-items-end gap-3 flex-grow-1" id="project-categorization-form">
             <input type="hidden" name="_report" value="1">
             <input type="hidden" name="view" value="{{ $detailView }}">
+            @if($showAll)
+                <input type="hidden" name="all" value="1">
+            @endif
             <div>
                 <label for="project-cat-from" class="form-label small text-muted mb-0">From <span class="fw-normal">(optional)</span></label>
                 <input type="text" name="from" id="project-cat-from" class="form-control form-control-theme" value="{{ old('from', $from_input) }}" placeholder="Earliest entry" autocomplete="off">
@@ -136,7 +182,7 @@
             </p>
         @else
             <p class="text-muted small mb-0">
-                Choose a date range (or leave blank for all history), then Show report to see Projects / Files / No Project totals.
+                Choose a date range (or leave blank for all history), then Show report.
             </p>
         @endif
     </div>
@@ -158,45 +204,61 @@
                     href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'total']) }}#cat-details"
                     aria-current="{{ $detailView === 'total' ? 'true' : 'false' }}"
                 >
-                    <span class="cat-stat__label">Total entries</span>
+                    <span class="cat-stat__label">Total</span>
                     <span class="cat-stat__value">{{ number_format($totals['total']) }}</span>
-                    <span class="cat-stat__hint">Show all</span>
+                    <span class="cat-stat__hint">All entries</span>
                 </a>
                 <a
-                    class="cat-stat {{ $detailView === 'projects' ? 'is-active' : '' }}"
-                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'projects']) }}#cat-details"
-                    aria-current="{{ $detailView === 'projects' ? 'true' : 'false' }}"
+                    class="cat-stat is-ok {{ $detailView === 'complete' ? 'is-active' : '' }}"
+                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'complete']) }}#cat-details"
+                    aria-current="{{ $detailView === 'complete' ? 'true' : 'false' }}"
                 >
-                    <span class="cat-stat__label">Under Projects</span>
-                    <span class="cat-stat__value">{{ number_format($totals['under_projects']) }}</span>
-                    <span class="cat-stat__hint">Show project entries</span>
+                    <span class="cat-stat__label">Complete</span>
+                    <span class="cat-stat__value">{{ number_format($totals['complete']) }}</span>
+                    <span class="cat-stat__hint">Project + file</span>
                 </a>
                 <a
-                    class="cat-stat {{ $detailView === 'files' ? 'is-active' : '' }}"
-                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'files']) }}#cat-details"
-                    aria-current="{{ $detailView === 'files' ? 'true' : 'false' }}"
+                    class="cat-stat is-warn {{ $detailView === 'project_missing' ? 'is-active' : '' }}"
+                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'project_missing']) }}#cat-details"
+                    aria-current="{{ $detailView === 'project_missing' ? 'true' : 'false' }}"
                 >
-                    <span class="cat-stat__label">Under Files</span>
-                    <span class="cat-stat__value">{{ number_format($totals['under_files']) }}</span>
-                    <span class="cat-stat__hint">Show file entries</span>
+                    <span class="cat-stat__label">Project</span>
+                    <span class="cat-stat__value">{{ number_format($totals['project_missing']) }}</span>
+                    <span class="cat-stat__hint">Project missing</span>
                 </a>
                 <a
-                    class="cat-stat is-warn {{ $detailView === 'no_project' ? 'is-active' : '' }}"
-                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'no_project']) }}#cat-details"
-                    aria-current="{{ $detailView === 'no_project' ? 'true' : 'false' }}"
+                    class="cat-stat is-warn {{ $detailView === 'file_missing' ? 'is-active' : '' }}"
+                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'file_missing']) }}#cat-details"
+                    aria-current="{{ $detailView === 'file_missing' ? 'true' : 'false' }}"
                 >
-                    <span class="cat-stat__label">No Project</span>
-                    <span class="cat-stat__value">{{ number_format($totals['no_project']) }}</span>
-                    <span class="cat-stat__hint">Show unassigned</span>
+                    <span class="cat-stat__label">File</span>
+                    <span class="cat-stat__value">{{ number_format($totals['file_missing']) }}</span>
+                    <span class="cat-stat__hint">File missing</span>
+                </a>
+                <a
+                    class="cat-stat is-warn {{ $detailView === 'neither' ? 'is-active' : '' }}"
+                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'neither']) }}#cat-details"
+                    aria-current="{{ $detailView === 'neither' ? 'true' : 'false' }}"
+                >
+                    <span class="cat-stat__label">No project + file</span>
+                    <span class="cat-stat__value">{{ number_format($totals['neither']) }}</span>
+                    <span class="cat-stat__hint">Neither assigned</span>
+                </a>
+                <a
+                    class="cat-stat is-danger {{ $detailView === 'double' ? 'is-active' : '' }}"
+                    href="{{ route('daybook.project-categorization', $baseQuery + ['view' => 'double']) }}#cat-details"
+                    aria-current="{{ $detailView === 'double' ? 'true' : 'false' }}"
+                >
+                    <span class="cat-stat__label">Double entry</span>
+                    <span class="cat-stat__value">{{ number_format($totals['double']) }}</span>
+                    <span class="cat-stat__hint">Same party, date, amount</span>
                 </a>
             </div>
             <p class="small text-muted mb-0">
-                Files sit under projects:
-                <strong>{{ number_format($totals['project_and_file']) }}</strong> have both project + file,
-                <strong>{{ number_format($totals['project_only']) }}</strong> have project only (no file).
-                <strong>{{ number_format($totals['no_project']) }}</strong>
-                {{ $totals['no_project'] === 1 ? 'entry needs' : 'entries need' }}
-                transfer to a project.
+                <strong>Complete</strong> = project and file both set.
+                <strong>Project</strong> / <strong>File</strong> = that field is missing.
+                <strong>No project + file</strong> = both missing.
+                <strong>Double entry</strong> = same party + same date + same amount.
             </p>
         </div>
     </div>
@@ -205,22 +267,30 @@
         <div class="card-body">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <h2 class="h6 mb-0">{{ $detailTitle }}</h2>
-                <span class="small text-muted">
-                    @if($detailPaginator)
-                        {{ number_format($detailPaginator->total()) }} row{{ $detailPaginator->total() === 1 ? '' : 's' }}
-                        @if($detailPaginator->lastPage() > 1)
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="small text-muted">
+                        {{ number_format($detailTotal) }} row{{ $detailTotal === 1 ? '' : 's' }}
+                        @if($showAll)
+                            · showing all
+                        @elseif($detailPaginator && $detailPaginator->lastPage() > 1)
                             · page {{ $detailPaginator->currentPage() }} of {{ $detailPaginator->lastPage() }}
                         @endif
-                    @else
-                        {{ number_format($detailRows->count()) }} row{{ $detailRows->count() === 1 ? '' : 's' }}
+                    </span>
+                    @if($detailTotal > 50 || $showAll)
+                        @if($showAll)
+                            <a class="btn btn-sm btn-outline-theme" href="{{ route('daybook.project-categorization', $paginateQuery) }}#cat-details">Paginate (50)</a>
+                        @else
+                            <a class="btn btn-sm btn-theme" href="{{ route('daybook.project-categorization', $showAllQuery) }}#cat-details">Show all</a>
+                        @endif
                     @endif
-                </span>
+                </div>
             </div>
 
             <div class="table-responsive">
                 <table class="table table-bordered table-sm mb-0 align-middle">
                     <thead class="text-nowrap">
                         <tr class="table-dark">
+                            <th scope="col" class="text-end" style="width:4%">Sr#</th>
                             <th scope="col">Date</th>
                             <th scope="col">Voucher</th>
                             <th scope="col">Type</th>
@@ -236,8 +306,9 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse($detailRows as $row)
+                        @forelse($detailRows as $index => $row)
                             <tr>
+                                <td class="text-end font-monospace">{{ $srStart + $index }}</td>
                                 <td class="text-nowrap">{{ $row['entry_date'] ? \Carbon\Carbon::parse($row['entry_date'])->format('j M Y') : '—' }}</td>
                                 <td class="font-monospace">{{ $row['voucher_no'] ?? '—' }}</td>
                                 <td>
@@ -300,9 +371,11 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ $showSuggestions ? 10 : 9 }}" class="text-muted text-center py-4">
-                                    @if($detailView === 'no_project')
-                                        All entries in this range already have a project.
+                                <td colspan="{{ $colspan }}" class="text-muted text-center py-4">
+                                    @if($detailView === 'double')
+                                        No double entries found for the selected range.
+                                    @elseif(in_array($detailView, ['project_missing', 'neither'], true))
+                                        No unassigned entries in this category for the selected range.
                                     @else
                                         No entries in this category for the selected range.
                                     @endif
@@ -313,9 +386,10 @@
                 </table>
             </div>
 
-            @if($detailPaginator && $detailPaginator->hasPages())
-                <div class="mt-3 d-flex justify-content-center">
+            @if(! $showAll && $detailPaginator && $detailPaginator->hasPages())
+                <div class="mt-3 d-flex flex-wrap justify-content-center align-items-center gap-2">
                     {{ $detailPaginator->fragment('cat-details')->links() }}
+                    <a class="btn btn-sm btn-theme" href="{{ route('daybook.project-categorization', $showAllQuery) }}#cat-details">Show all</a>
                 </div>
             @endif
         </div>
