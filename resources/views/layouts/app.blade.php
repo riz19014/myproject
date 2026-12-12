@@ -56,8 +56,12 @@
                     <time datetime="{{ now()->toIso8601String() }}">{{ now()->format('l, j M Y — g:i A') }}</time>
                 </span>
                 </div>
-                <span class="top-bar-user">
+                <span class="top-bar-user d-inline-flex align-items-center gap-2">
                     @auth
+                        <a href="{{ route('daybook.index') }}" class="top-bar-daybook-link" title="DayBook" aria-label="Open DayBook">
+                            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                            <span>DayBook</span>
+                        </a>
                         {{ auth()->user()->name }}
                     @else
                         {{ config('app.name') }}

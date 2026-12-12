@@ -847,6 +847,29 @@ body.app-sidebar-open {
     z-index: 1060;
 }
 
+.top-bar-daybook-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    height: 1.55rem;
+    padding: 0 0.5rem;
+    border-radius: 6px;
+    color: #c2410c;
+    background: rgba(249, 115, 22, 0.12);
+    text-decoration: none;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.top-bar-daybook-link:hover,
+.top-bar-daybook-link:focus-visible {
+    color: #9a3412;
+    background: rgba(249, 115, 22, 0.22);
+}
+
 /* Primary button - orange */
 .btn-pink {
     background: var(--accent-orange) !important;
