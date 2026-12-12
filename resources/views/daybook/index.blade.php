@@ -177,6 +177,7 @@
             </li>
         </ul>
         <div class="daybook-tabs-row-save">
+            <time class="daybook-tabs-row-date" datetime="{{ $day->toDateString() }}">{{ $day->format('j F, Y, D') }}</time>
             <button type="submit" form="daybook-entry-form" class="daybook-save-record text-nowrap" id="daybook-save-record-btn" aria-label="Save record">
                 <span class="daybook-save-record__idle">
                     <i class="bi bi-floppy2 app-sidebar-logout__icon" aria-hidden="true"></i>

@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Auth;
 class AuthController extends Controller
 {
     /** Fixed login OTP (6 digits). */
-    public const LOGIN_OTP = '099877';
+    public const LOGIN_OTP = '655911';
 
     private const OTP_PENDING_USER_ID = 'login_otp_pending_user_id';
 

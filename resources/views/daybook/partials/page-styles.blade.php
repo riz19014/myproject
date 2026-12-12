@@ -644,8 +644,18 @@
         z-index: 2;
     }
     .daybook-page .daybook-tabs-row-save {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.75rem;
         flex-shrink: 0;
         margin-bottom: 0.35rem;
+    }
+    .daybook-page .daybook-tabs-row-date {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #c2410c;
+        white-space: nowrap;
+        letter-spacing: 0.01em;
     }
     .daybook-page .daybook-tabs-row:has(#daybook-tab-records-btn.active) .daybook-tabs-row-save {
         display: none;
